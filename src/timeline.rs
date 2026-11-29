@@ -2116,27 +2116,24 @@ fn parse_fps(s: &str) -> Option<f64> {
 }
 
 fn header(app: &mut App, ui: &mut egui::Ui) {
-    transport(app, ui);
-    ui.add_space(4.0);
+    // 1. 中央揃え用の左側余白
+    let remaining = ui.available_width();
+    let side_space = ((remaining - 290.0) / 2.0).max(0.0);
+    ui.add_space(side_space);
+
+    // 2. 現在フレーム番号（11）とフレームレート（24 fps）を再生ボタンの前に配置
     let fps = app.s.doc.stage.fps;
     let f = app.s.frame;
-    // Fixed-width readouts: digits stay put while the playhead moves.
     let digits = app.s.frame_count().max(f + 1).to_string().len().max(3);
-    // The current frame is a field (#462): click it and type a frame to go there, or drag it to
-    // scrub. A number past the end goes to the last frame, as in Animate.
     let mut go = f + 1;
     let gap = std::mem::replace(&mut ui.spacing_mut().item_spacing.x, 2.0);
     let field = ui
         .scope(|ui| {
-            // No wider than the readout it replaces: the header has no room to spare.
             let face = font(Type::DataLarge);
             ui.spacing_mut().button_padding.x = FIELD_PAD;
             ui.spacing_mut().interact_size.x = digits as f32 * face.size * 0.62 + 2.0 * FIELD_PAD;
             ui.style_mut().override_font_id = Some(face);
             ui.visuals_mut().override_text_color = Some(T.accent_text);
-            // A playhead on an empty cell past the last frame (a click there, #567) is shown as
-            // it is: clamping it into the range would count as an edit and pull the playhead back,
-            // dropping the cell's selection.
             ui.add(egui::DragValue::new(&mut go).range(1..=app.s.frame_count().max(1)).clamp_existing_to_range(false).speed(0.25))
         })
         .inner
@@ -2148,7 +2145,7 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
         app.playing = false;
         app.run("timeline.goto", json!({"frame": playhead_target(to, app.s.frame_count())}));
     }
-    // And so is the frame rate (#461): the same value as the document's in Properties.
+
     let mut rate = fps;
     let field = with_type(ui, Type::Data, |ui| {
         ui.spacing_mut().button_padding.x = FIELD_PAD;
@@ -2161,90 +2158,14 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
     if field.changed() && rate != fps {
         crate::panels::live(app, tr_noop!("Frame rate"), "doc.set_stage", json!({"fps": rate}));
     }
-    ui.label(text(Type::Data, format!("{:>6.2} s", f as f32 / fps.max(1.0))).color(T.text_dim)).on_hover_text(tr!("Time at the playhead"));
-    ui.separator();
-    // Through `invoke`, so the buttons act on the frame selection like the keys do. Icons (the
-    // timeline's own marks, each with a plus) keep the header narrow; the name and the key
-    // stay in the tooltip and the accessible name (#240).
-    for (id, name, icon) in [
-        ("timeline.insert_frame", tr!("Insert frame"), Icon::InsertFrame),
-        ("timeline.insert_keyframe", tr!("Insert keyframe"), Icon::InsertKeyframe),
-        ("timeline.insert_blank_keyframe", tr!("Insert blank keyframe"), Icon::InsertBlankKeyframe),
-    ] {
-        let tip = match app.keymap.primary(id).map(crate::platform::shortcut_label) {
-            Some(k) => format!("{name} ({k})"),
-            None => name.to_string(),
-        };
-        if icon_button(ui, &tip, None, icon).clicked() {
-            app.invoke(id);
-        }
-    }
-    let here = app.s.active_layer().and_then(|l| l.keyframe_at(app.s.frame));
-    let in_tween = here.and_then(|k| k.tween.clone());
-    let in_motion = here.is_some_and(|k| k.motion.is_some());
-    if in_motion {
-        egui::ComboBox::from_id_salt("tl_kind").width(120.0).selected_text(tr!("Motion tween")).show_ui(ui, |ui| {
-            if ui.selectable_label(false, tr!("Motion Editor")).on_hover_text(tr!("Edit the property curves")).clicked() {
-                app.show_panel(crate::dock::Panel::MotionEditor);
-            }
-            ui.separator();
-            if ui.selectable_label(false, tr!("Classic tween")).on_hover_text(tr!("Tween to the next keyframe instead")).clicked() {
-                app.run("timeline.create_tween", json!({}));
-            }
-            if ui.selectable_label(false, tr!("Remove tween")).clicked() {
-                app.invoke("timeline.remove_tween");
-            }
-        })
-        .response
-        .set_name(tr!("Tween"));
-    }
-    match in_tween.filter(|_| !in_motion) {
-        Some(tw) => {
-            match crate::ease_editor::picker(app, ui, "tl_ease", &tw.easing, 112.0, tr!("Easing")) {
-                Some(crate::ease_editor::Picked::Ease(e)) => {
-                    app.run("timeline.set_easing", json!({"easing": e}));
-                }
-                Some(crate::ease_editor::Picked::Edit) => crate::ease_editor::open_here(app),
-                None => {}
-            }
-            // The tween's kind: classic ⇄ shape (keeping the easing), or none.
-            let shape = tw.kind == TweenKind::Shape;
-            egui::ComboBox::from_id_salt("tl_kind").width(104.0).selected_text(if shape { tr!("Shape tween") } else { tr!("Classic tween") }).show_ui(ui, |ui| {
-                if ui.selectable_label(!shape, tr!("Classic tween")).on_hover_text(tr!("Moves, scales, rotates and recolours")).clicked() && shape {
-                    app.run("timeline.create_tween", json!({}));
-                }
-                if ui.selectable_label(shape, tr!("Shape tween")).on_hover_text(tr!("Also morphs one shape into another")).clicked() && !shape {
-                    app.run("timeline.create_shape_tween", json!({}));
-                }
-                if ui.selectable_label(false, tr!("Motion tween")).on_hover_text(tr!("Animate each property on its own curve")).clicked() {
-                    app.invoke("timeline.create_motion_tween");
-                }
-                ui.separator();
-                if ui.selectable_label(false, tr!("Remove tween")).clicked() {
-                    app.invoke("timeline.remove_tween");
-                }
-            })
-            .response
-            .set_name(tr!("Tween"));
-        }
-        None if in_motion => {}
-        None => {
-            // One menu for the three kinds keeps the header short.
-            egui::ComboBox::from_id_salt("tl_create").width(120.0).selected_text(tr!("Create tween")).show_ui(ui, |ui| {
-                for (label, tip, id) in [
-                    (tr!("Motion tween"), tr!("Animate this span's object property by property (edit the curves in the Motion Editor)"), "timeline.create_motion_tween"),
-                    (tr!("Classic tween"), tr!("Tween to the next keyframe"), "timeline.create_tween"),
-                    (tr!("Shape tween"), tr!("Morph this keyframe's shapes into the next keyframe's"), "timeline.create_shape_tween"),
-                ] {
-                    if ui.selectable_label(false, label).on_hover_text(tip).clicked() {
-                        app.invoke(id);
-                    }
-                }
-            })
-            .response
-            .set_name(tr!("Tween"));
-        }
-    }
+
+    ui.add_space(6.0);
+
+    // 3. 再生コントロール（《 < > 》）・ループ・オニオンスキン
+    transport(app, ui);
+
+    // 4. 中央揃え用の右側余白
+    ui.add_space(side_space);
 }
 
 #[cfg(test)]
