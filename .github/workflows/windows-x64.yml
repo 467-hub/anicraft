@@ -19,6 +19,12 @@ jobs:
           repository: storytold/craft-i18n
           path: craft-i18n
 
+      - name: Copy Japanese translation
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "craft-i18n\locales\ja"
+          Copy-Item "i18n\locales\ja\anicraft.tsv" -Destination "craft-i18n\locales\ja\anicraft.tsv" -Force
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
