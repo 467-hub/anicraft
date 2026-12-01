@@ -23,7 +23,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "craft-i18n\locales\ja"
-          Copy-Item "craft-i18n\locales\en\anicraft.tsv" -Destination "craft-i18n\locales\ja\anicraft.tsv" -Force
+          Get-Content "craft-i18n\locales\ja\common.tsv" -TotalCount 1 | Set-Content "craft-i18n\locales\ja\anicraft.tsv" -Encoding UTF8
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
